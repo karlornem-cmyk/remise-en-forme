@@ -17,6 +17,13 @@ Tout est enregistré sur l'appareil (aucun compte). Pense à exporter une sauveg
 3. Ouvre l'appli depuis l'icône, va dans **Réglages** → « Activer les notifications ».
 4. Pour des rappels même téléphone en veille : bouton « + Google Agenda » à côté de chaque heure de rappel.
 
+## Notifications push
+
+Les rappels sont envoyés par une fonction Supabase (`supabase/functions/push`, projet Supabase « remise-en-forme »),
+appelée toutes les 5 minutes par une tâche `pg_cron`. L'appli enregistre son abonnement push, ses heures de rappel
+et la date du jour quand les 3 défis sont faits : le serveur saute alors les rappels restants de la journée.
+Les clés VAPID sont générées par la fonction elle-même et restent dans la table `app_config`.
+
 ## Technique
 
 Site statique sans dépendance ni compilation : `index.html`, `css/`, `js/`, `sw.js` (service worker), `manifest.webmanifest`.

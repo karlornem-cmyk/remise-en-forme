@@ -35,12 +35,78 @@ let state = load();
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
   shareStatus();
+  syncPush();
 };
+
+// ---------- Notifications push (envoyées par le serveur Supabase, même appli fermée) ----------
+const PUSH_URL = 'https://rjnrnzszzkzjxbynqftk.supabase.co/functions/v1/push';
+var pushSub = null;
+var lastPushSync = '';
+var pushTimer = null;
+const b64ToBytes = str => {
+  const b = atob((str + '='.repeat((4 - str.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+};
+const pushApi = body => fetch(PUSH_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+const pushPayload = () => ({
+  reminders: state.settings.reminders,
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  doneDate: allDoneToday() ? dayKey() : null,
+});
+
+async function setupPush() {
+  if (!state.settings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return false;
+  const reg = await swReg();
+  if (!reg || !('pushManager' in reg)) return false;
+  try {
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { publicKey } = await pushApi({ action: 'key' });
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+    }
+    const payload = pushPayload();
+    const res = await pushApi({ action: 'subscribe', subscription: sub.toJSON(), ...payload });
+    if (!res.ok) throw new Error(res.error || 'abonnement refusé');
+    pushSub = sub;
+    lastPushSync = JSON.stringify(payload);
+    if (!state.settings.push) { state.settings.push = true; save(); if (tab === 'reglages') render(); }
+    return true;
+  } catch (e) {
+    console.warn('push', e);
+    return false;
+  }
+}
+
+// Prévient le serveur quand les défis sont faits ou que les heures de rappel changent
+function syncPush() {
+  if (!pushSub) return;
+  const payload = pushPayload();
+  const key = JSON.stringify(payload);
+  if (key === lastPushSync) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    pushApi({ action: 'status', endpoint: pushSub.endpoint, ...payload })
+      .then(res => { lastPushSync = key; if (res.known === false) setupPush(); })
+      .catch(() => {});
+  }, 800);
+}
+
+async function testNotification() {
+  if (pushSub) {
+    try {
+      const res = await pushApi({ action: 'test', endpoint: pushSub.endpoint });
+      if (res.result === 'ok') { toast('Notification envoyée', 'Elle arrive dans quelques secondes.'); return; }
+    } catch {}
+    toast('Le serveur n\'a pas pu envoyer la notification', 'Essaie de désactiver puis réactiver les notifications.');
+    return;
+  }
+  notify('⚔️ Un défi t\'attend !', nextChallengeText());
+}
 
 // Le service worker n'a pas accès au localStorage : on lui laisse l'état du jour dans un cache dédié
 function shareStatus() {
   if (!('caches' in window)) return;
-  const status = { date: state.daily.date, allDone: allDoneToday() };
+  const status = { date: state.daily.date, allDone: allDoneToday(), push: !!state.settings.push };
   caches.open('remise-en-forme-status')
     .then(c => c.put('status.json', new Response(JSON.stringify(status), { headers: { 'Content-Type': 'application/json' } })))
     .catch(() => {});
@@ -292,8 +358,9 @@ async function enableNotifications() {
   state.settings.notifications = p === 'granted';
   save();
   if (p === 'granted') {
-    notify('Notifications activées 🎉', 'Tu recevras tes défis aux heures choisies.');
-    registerPeriodic();
+    const ok = await setupPush();
+    if (ok) toast('Notifications activées 🎉', 'Tes rappels arriveront même appli fermée.');
+    else { notify('Notifications activées 🎉', 'Tu recevras tes défis aux heures choisies.'); registerPeriodic(); }
   } else toast('Notifications refusées', 'Tu peux les réactiver dans les réglages du navigateur.');
   render();
 }
@@ -322,6 +389,7 @@ function allDoneToday() {
 function reminderTick() {
   if (!state.settings.notifications || !state.profile) return;
   if (allDoneToday()) return; // défis du jour terminés : pas de rappel
+  if (pushSub) return; // le serveur s'en charge
   const now = new Date();
   const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   const today = dayKey();
@@ -622,9 +690,9 @@ function viewReglages() {
       ${state.settings.reminders.map((r, i) => `<div class="row"><input type="time" data-setreminder="${i}" value="${r}"><button class="btn ghost small" data-action="del-reminder" data-v="${i}">Supprimer</button><a class="btn small" target="_blank" rel="noopener" href="${googleCalendarLink(r)}">+ Google Agenda</a></div>`).join('')}
       ${state.settings.reminders.length < 6 ? '<button class="btn small" data-action="add-reminder">+ Ajouter un rappel</button>' : ''}
       <hr>
-      <p class="small">Notifications de l'appli : <strong>${perm === 'granted' && state.settings.notifications ? 'activées ✅' : perm === 'denied' ? 'bloquées dans le navigateur' : perm === 'unsupported' ? 'non disponibles ici' : 'désactivées'}</strong></p>
+      <p class="small">Notifications de l'appli : <strong>${perm === 'granted' && state.settings.notifications ? (state.settings.push ? 'activées ✅ (même appli fermée)' : 'activées ✅') : perm === 'denied' ? 'bloquées dans le navigateur' : perm === 'unsupported' ? 'non disponibles ici' : 'désactivées'}</strong></p>
       ${perm !== 'granted' || !state.settings.notifications ? '<button class="btn primary" data-action="notif">Activer les notifications</button>' : '<button class="btn small" data-action="test-notif">Tester une notification</button>'}
-      <p class="muted small">Les notifications de l'appli arrivent quand elle est ouverte ou en arrière-plan. Elles ne se déclenchent pas si tes 3 défis du jour sont déjà validés. Pour des rappels garantis même téléphone en veille, ajoute-les à ton agenda (attention : les rappels d'agenda, eux, sonnent même si tes défis sont faits) : bouton « + Google Agenda » sur chaque rappel, ou <a href="#" data-action="ics">télécharge le fichier agenda (.ics)</a>.</p>
+      <p class="muted small">Les rappels arrivent à l'heure choisie, même appli fermée, sauf si tes 3 défis du jour sont déjà validés. Tu peux aussi les mettre dans ton agenda, mais ceux-là sonnent même si tes défis sont faits : bouton « + Google Agenda » sur chaque rappel, ou <a href="#" data-action="ics">télécharge le fichier agenda (.ics)</a>.</p>
     </section>
     <section class="card">
       <h2>🧭 Profil</h2>
@@ -697,7 +765,7 @@ document.addEventListener('click', e => {
     case 'minutes': logMinutes(+v); break;
     case 'minutes-custom': { const n = +$('#custom-min').value; if (n > 0) logMinutes(n); else toast('Indique un nombre de minutes'); break; }
     case 'notif': enableNotifications(); break;
-    case 'test-notif': notify('⚔️ Un défi t\'attend !', nextChallengeText()); break;
+    case 'test-notif': testNotification(); break;
     case 'ics': e.preventDefault(); downloadICS(); break;
     case 'add-reminder': state.settings.reminders.push('20:00'); save(); render(); break;
     case 'del-reminder': state.settings.reminders.splice(+v, 1); save(); render(); break;
@@ -729,7 +797,10 @@ let deferredInstall = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (tab === 'reglages') render(); });
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').then(() => { if (state.settings.notifications) registerPeriodic(); }).catch(() => {});
+  navigator.serviceWorker.register('sw.js')
+    .then(() => state.settings.notifications ? setupPush() : true)
+    .then(ok => { if (!ok) registerPeriodic(); })
+    .catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'open-defis') { tab = 'defis'; render(); } });
 }
 if (new URLSearchParams(location.search).get('tab')) tab = new URLSearchParams(location.search).get('tab');

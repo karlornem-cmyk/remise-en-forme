@@ -1,5 +1,5 @@
 // Service worker : fonctionnement hors ligne + notifications
-const CACHE = 'remise-en-forme-v4';
+const CACHE = 'remise-en-forme-v5';
 const STATUS_CACHE = 'remise-en-forme-status';
 const ASSETS = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/data.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -30,6 +30,16 @@ self.addEventListener('notificationclick', e => {
   })());
 });
 
+// Notifications push envoyées par le serveur
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch {}
+  e.waitUntil(self.registration.showNotification(d.title || '⚔️ Un défi t\'attend !', {
+    body: d.body || 'Ouvre l\'appli pour découvrir tes défis du jour.',
+    icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'defi', renotify: true,
+  }));
+});
+
 // Android (appli installée) : rappel en arrière-plan quand le système le permet
 self.addEventListener('periodicsync', e => {
   if (e.tag !== 'defi-du-jour') return;
@@ -46,6 +56,7 @@ async function notifyIfNeeded() {
       const s = await res.json();
       const d = new Date();
       const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (s.push) return; // les notifications push du serveur prennent le relais
       if (s.date === today && s.allDone) return;
     }
   } catch {}
