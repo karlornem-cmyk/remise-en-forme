@@ -221,3 +221,8 @@ input, select {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Mon corps */
+.body-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.body-grid .field { margin: 8px 0; font-size: .85rem; }
+.body-grid input { width: 100%; }

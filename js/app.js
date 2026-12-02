@@ -1,4 +1,4 @@
-import { EXERCISES, STATS, INTERESTS, FORMATS, CATALOG, TITLES, ACHIEVEMENTS } from './data.js';
+import { EXERCISES, PAIN_ZONES, STATS, INTERESTS, FORMATS, CATALOG, TITLES, ACHIEVEMENTS } from './data.js';
 
 // ---------- Stockage ----------
 const KEY = 'remise-en-forme:v1';
@@ -152,6 +152,7 @@ function gain(xp, stat, label, extra = {}) {
   touchStreak();
   toast(`+${xp} XP${stat ? ' · ' + STATS[stat].icon + ' ' + STATS[stat].name : ''}`, label);
   checkQuests();
+  checkKcal();
   const after = levelInfo().lvl;
   if (after > before) levelUp(after);
   checkAchievements();
@@ -172,12 +173,68 @@ function currentStreak() {
   return daysBetween(s.last, dayKey()) <= 1 ? s.count : 0;
 }
 
+// ---------- Profil physique ----------
+const body = () => state.profile?.body || {};
+const bmi = () => { const b = body(); return b.weight && b.height ? b.weight / ((b.height / 100) ** 2) : null; };
+// Âge et corpulence modèrent un peu les quantités
+function adaptMult() {
+  const b = body();
+  let m = 1;
+  if (b.age >= 65) m *= 0.7; else if (b.age >= 50) m *= 0.85;
+  const i = bmi();
+  if (i && i >= 30) m *= 0.9;
+  return m;
+}
+const avoidImpact = () => { const i = bmi(); return (i && i >= 30) || body().age >= 65; };
+// Exercice possible en défi du jour : pas de zone douloureuse sollicitée, pas de sauts si déconseillés
+function allowed(ex) {
+  if (ex.daily === false) return false;
+  const pains = body().pains || [];
+  if ((ex.zones || []).some(z => pains.includes(z))) return false;
+  if (ex.impact && avoidImpact()) return false;
+  return true;
+}
+// Calories estimées : MET × poids (kg) × durée (h)
+function kcalFor(ex, amount) {
+  const w = body().weight;
+  if (!w || !ex.met) return null;
+  const minutes = ex.unit === 'min' ? amount : ex.unit === 's' ? amount / 60 : amount * (ex.sec || 3) / 60;
+  return Math.max(1, Math.round(ex.met * w * minutes / 60));
+}
+function weekKcal() {
+  const since = new Date(weekKey() + 'T00:00:00').getTime();
+  return state.log.filter(l => l.t >= since && l.kcal).reduce((a, l) => a + l.kcal, 0);
+}
+const KCAL_XP = 150;
+function checkKcal() {
+  const goal = body().kcalGoal;
+  const wk = weekKey();
+  if (!goal || state.kcalRewarded === wk || weekKcal() < goal) return;
+  state.kcalRewarded = wk;
+  state.xp += KCAL_XP;
+  state.log.unshift({ t: Date.now(), xp: KCAL_XP, label: `Objectif calories atteint : ${goal} kcal`, kind: 'kcal-goal' });
+  setTimeout(() => toast(`🔥 Objectif calories atteint ! +${KCAL_XP} XP`, `${goal} kcal brûlées cette semaine`, 'gold'), 1100);
+}
+// Recalcule les défis du jour après un changement de profil, sauf si l'un d'eux est déjà validé
+let lastRefreshToast = 0;
+function refreshDaily() {
+  const quiet = Date.now() - lastRefreshToast < 5000; // un seul message quand on remplit plusieurs champs
+  lastRefreshToast = Date.now();
+  if (state.daily.date === dayKey() && state.daily.challenges.some(c => c.done)) {
+    if (!quiet) toast('Profil enregistré', 'Tes défis seront adaptés dès demain.');
+    return;
+  }
+  state.daily.date = null;
+  ensureDaily();
+  if (!quiet) toast('Profil enregistré', 'Tes défis du jour sont adaptés.');
+}
+
 // ---------- Défis du jour ----------
 const fitness = () => state.profile?.level ?? 0;
 function scaledAmount(ex) {
   const lvl = levelInfo().lvl;
-  const mult = 1 + Math.min(lvl - 1, 30) * 0.04; // +4 % par niveau, plafonné
-  const raw = ex.base[fitness()] * mult;
+  const mult = (1 + Math.min(lvl - 1, 30) * 0.04) * adaptMult(); // +4 % par niveau, plafonné
+  const raw = Math.max(1, ex.base[fitness()] * mult);
   return ex.unit === 'min' || raw < 20 ? Math.round(raw) : Math.round(raw / 5) * 5;
 }
 const xpFor = (ex, amount) => Math.max(5, Math.round(amount * ex.xp));
@@ -186,11 +243,15 @@ function ensureDaily() {
   const today = dayKey();
   if (state.daily.date === today) return;
   const rnd = seeded(today + (state.profile?.name || ''));
-  const byStat = s => shuffle(EXERCISES.filter(e => e.stat === s), rnd);
+  let pool = EXERCISES.filter(allowed);
+  if (pool.length < 3) pool = EXERCISES.filter(e => e.daily !== false && !(e.zones || []).length && !e.impact);
   // Un défi de force, un d'endurance, un au hasard (souvent souplesse)
-  const picks = [byStat('force')[0], byStat('endurance')[0]];
-  const rest = shuffle(EXERCISES.filter(e => !picks.includes(e)), rnd);
-  picks.push(rnd() < 0.5 ? byStat('souplesse')[0] : rest[0]);
+  const picks = [];
+  for (const stat of ['force', 'endurance', rnd() < 0.5 ? 'souplesse' : null]) {
+    const free = e => !picks.includes(e);
+    const ex = shuffle(pool.filter(e => free(e) && (!stat || e.stat === stat)), rnd)[0] || shuffle(pool.filter(free), rnd)[0];
+    if (ex) picks.push(ex);
+  }
   state.daily = {
     date: today,
     challenges: picks.map(ex => { const amount = scaledAmount(ex); return { exo: ex.id, amount, xp: xpFor(ex, amount), done: false }; }),
@@ -208,7 +269,7 @@ function completeChallenge(i) {
   let xp = c.xp;
   const all = state.daily.challenges.every(x => x.done);
   if (all) { state.counters.fullDays++; xp += 50; }
-  gain(xp, ex.stat, `${ex.name} : ${c.amount} ${ex.unit}${all ? ' · bonus journée complète +50' : ''}`, { kind: 'exo', exo: ex.id, amount: c.amount });
+  gain(xp, ex.stat, `${ex.name} : ${c.amount} ${ex.unit}${all ? ' · bonus journée complète +50' : ''}`, { kind: 'exo', exo: ex.id, amount: c.amount, kcal: kcalFor(ex, c.amount) || undefined });
   render();
 }
 
@@ -216,7 +277,7 @@ function logFree(exoId, amount) {
   const ex = EXERCISES.find(e => e.id === exoId);
   amount = Math.max(1, Math.min(10000, Math.round(amount)));
   state.counters.exo[ex.id] = (state.counters.exo[ex.id] || 0) + amount;
-  gain(xpFor(ex, amount), ex.stat, `Activité libre · ${ex.name} : ${amount} ${ex.unit}`, { kind: 'exo', exo: ex.id, amount });
+  gain(xpFor(ex, amount), ex.stat, `Activité libre · ${ex.name} : ${amount} ${ex.unit}`, { kind: 'exo', exo: ex.id, amount, kcal: kcalFor(ex, amount) || undefined });
   render();
 }
 
@@ -472,7 +533,27 @@ function importData(file) {
 let tab = 'hero';
 let cultureFilter = '';
 let onboardStep = 0;
-let draft = { name: '', level: 0, interests: [], formats: ['livre', 'doc', 'film'], reminders: ['08:00', '12:30', '18:30'] };
+let draft = { name: '', level: 0, interests: [], formats: ['livre', 'doc', 'film'], reminders: ['08:00', '12:30', '18:30'], body: { pains: [] } };
+
+// Champs « Mon corps », partagés entre le questionnaire et les réglages
+const BODY_FIELDS = [
+  { key: 'age', label: 'Âge', unit: 'ans', min: 10, max: 100 },
+  { key: 'height', label: 'Taille', unit: 'cm', min: 120, max: 230 },
+  { key: 'weight', label: 'Poids', unit: 'kg', min: 30, max: 250 },
+];
+const bodyInputs = (b, prefix) => `<div class="body-grid">${BODY_FIELDS.map(f => `<label class="field">${f.label} (${f.unit})<input type="number" inputmode="numeric" id="${prefix}-${f.key}" min="${f.min}" max="${f.max}" value="${b[f.key] ?? ''}" placeholder="—"></label>`).join('')}</div>`;
+const painChips = (pains, action) => `<div class="chips"><button class="chip ${!pains.length ? 'on' : ''}" data-action="${action}" data-v="">👍 Aucune</button>${PAIN_ZONES.map(z => `<button class="chip ${pains.includes(z.id) ? 'on' : ''}" data-action="${action}" data-v="${z.id}">${z.icon} ${z.label}</button>`).join('')}</div>`;
+function readBody(prefix, target) {
+  for (const f of BODY_FIELDS) {
+    const el = $(`#${prefix}-${f.key}`);
+    if (!el) continue;
+    const n = Math.round(+el.value);
+    if (el.value === '') delete target[f.key];
+    else if (n >= f.min && n <= f.max) target[f.key] = n;
+  }
+  if (target.weight && !target.kcalGoal) target.kcalGoal = 500;
+  return target;
+}
 
 function toast(title, body = '', variant = '') {
   const el = document.createElement('div');
@@ -517,6 +598,14 @@ function viewOnboarding() {
         </button>`).join('')}
       <button class="btn primary block" data-action="onb-next">Suivant</button>`,
     () => `
+      <h2>Ton corps</h2>
+      <p class="muted">Facultatif, mais ça permet d'adapter les exercices et d'estimer les calories brûlées.</p>
+      ${bodyInputs(draft.body, 'onb')}
+      <h3>As-tu des douleurs ?</h3>
+      <p class="muted small">Les exercices qui sollicitent ces zones seront écartés de tes défis.</p>
+      ${painChips(draft.body.pains, 'onb-pain')}
+      <button class="btn primary block" data-action="onb-next">Suivant</button>`,
+    () => `
       <h2>Tes centres d'intérêt</h2>
       <p class="muted">Choisis-en au moins trois pour des suggestions de livres, films et documentaires à ton goût.</p>
       <div class="chips">${INTERESTS.map(i => `<button class="chip ${draft.interests.includes(i.id) ? 'on' : ''}" data-action="onb-int" data-v="${i.id}">${i.icon} ${i.label}</button>`).join('')}</div>
@@ -559,6 +648,8 @@ function viewHero() {
         <div class="stat-row"><span>${s.icon} ${s.name}</span><span class="muted">${state.stats[k]}</span></div>
         ${bar((state.stats[k] / maxStat) * 100, s.color)}`).join('')}
     </section>
+    ${kcalCard()}
+    ${body().weight ? '' : `<section class="card notice"><p>🧍 Complète la section « Mon corps » (âge, taille, poids, douleurs) pour des exercices adaptés et le suivi des calories. Ta progression est conservée.</p><button class="btn primary" data-action="tab" data-v="reglages">Compléter mon profil</button></section>`}
     <section class="card cta" data-action="tab" data-v="defis">
       <div><h2>Prochain défi</h2><p>${esc(nextChallengeText())}</p></div><span class="chev">›</span>
     </section>
@@ -569,14 +660,30 @@ function viewHero() {
     </section>`;
 }
 
+function kcalCard() {
+  const goal = body().kcalGoal;
+  if (!body().weight || !goal) return '';
+  const k = weekKcal();
+  const done = k >= goal;
+  return `<section class="card">
+      <div class="row-between"><h2>🔥 Calories de la semaine</h2><span class="tag xp">${done ? '✅' : `+${KCAL_XP} XP`}</span></div>
+      ${bar(Math.min(100, (k / goal) * 100), done ? 'var(--gold)' : 'var(--accent2)')}
+      <div class="muted small">≈ ${k} / ${goal} kcal · la marche, le vélo et la course (en séance libre) comptent beaucoup</div>
+    </section>`;
+}
+
 function viewDefis() {
   ensureDaily();
+  const pains = (body().pains || []).map(z => PAIN_ZONES.find(p => p.id === z)?.label.toLowerCase()).filter(Boolean);
   const all = state.daily.challenges.every(c => c.done);
   return `
     <h1 class="page-title">Défis du jour</h1>
     <p class="muted">Valide les 3 défis pour un bonus de <strong>+50 XP</strong>. Ils changent chaque jour et grandissent avec ton niveau.</p>
+    ${pains.length ? `<p class="muted small">🩹 Défis adaptés à tes douleurs (${pains.join(', ')}). Si une douleur persiste ou s'aggrave, demande l'avis d'un médecin ou d'un kiné.</p>` : ''}
+    ${kcalCard()}
     ${state.daily.challenges.map((c, i) => {
       const ex = EXERCISES.find(e => e.id === c.exo);
+      const kcal = kcalFor(ex, c.amount);
       return `
       <article class="card challenge ${c.done ? 'done' : ''}">
         <div class="ch-icon">${ex.icon}</div>
@@ -584,7 +691,7 @@ function viewDefis() {
           <h3>${ex.name}</h3>
           <div class="ch-amount">${c.amount} <small>${ex.unit}</small></div>
           <p class="muted small">${esc(ex.tip)}</p>
-          <div class="tags"><span class="tag" style="--c:${STATS[ex.stat].color}">${STATS[ex.stat].icon} ${STATS[ex.stat].name}</span><span class="tag xp">+${c.xp} XP</span></div>
+          <div class="tags"><span class="tag" style="--c:${STATS[ex.stat].color}">${STATS[ex.stat].icon} ${STATS[ex.stat].name}</span><span class="tag xp">+${c.xp} XP</span>${kcal ? `<span class="tag">🔥 ≈ ${kcal} kcal</span>` : ''}</div>
         </div>
         ${c.done ? '<div class="check">✓</div>' : `<button class="btn primary" data-action="complete" data-v="${i}">Fait !</button>`}
       </article>`;
@@ -694,6 +801,16 @@ function viewReglages() {
       ${perm !== 'granted' || !state.settings.notifications ? '<button class="btn primary" data-action="notif">Activer les notifications</button>' : '<button class="btn small" data-action="test-notif">Tester une notification</button>'}
       <p class="muted small">Les rappels arrivent à l'heure choisie, même appli fermée, sauf si tes 3 défis du jour sont déjà validés. Tu peux aussi les mettre dans ton agenda, mais ceux-là sonnent même si tes défis sont faits : bouton « + Google Agenda » sur chaque rappel, ou <a href="#" data-action="ics">télécharge le fichier agenda (.ics)</a>.</p>
     </section>
+    <section class="card" id="mon-corps">
+      <h2>🧍 Mon corps</h2>
+      <p class="muted small">Sert à adapter tes défis et à estimer les calories. Ces infos restent sur ton téléphone.</p>
+      ${bodyInputs(body(), 'set')}
+      ${bmi() ? `<p class="muted small">IMC ≈ ${bmi().toFixed(1)}${avoidImpact() ? ' · exercices sautés remplacés par des versions sans impact' : ''}</p>` : ''}
+      <p class="small">Douleurs (les exercices qui sollicitent ces zones sont écartés)</p>
+      ${painChips(body().pains || [], 'set-pain')}
+      <label class="field">Objectif de calories par semaine (kcal)<input type="number" inputmode="numeric" id="set-kcal" min="50" max="10000" step="50" value="${body().kcalGoal ?? ''}" placeholder="ex. 500" ${body().weight ? '' : 'disabled'}></label>
+      <p class="muted small">${body().weight ? `Atteins-le pour gagner +${KCAL_XP} XP. Estimations indicatives : les défis au poids du corps brûlent peu, la marche, le vélo et la course beaucoup plus.` : 'Indique ton poids pour activer le suivi des calories.'}</p>
+    </section>
     <section class="card">
       <h2>🧭 Profil</h2>
       <label class="field">Pseudo<input id="set-name" maxlength="24" value="${esc(state.profile.name)}"></label>
@@ -713,7 +830,7 @@ function viewReglages() {
         <button class="btn danger" data-action="reset">Tout effacer</button>
       </div>
     </section>
-    <p class="muted small center">Remise en forme · v1.0</p>`;
+    <p class="muted small center">Remise en forme · v1.1</p>`;
 }
 
 const TABS = [
@@ -748,12 +865,19 @@ document.addEventListener('click', e => {
     case 'tab': tab = v; render(); window.scrollTo(0, 0); break;
     case 'onb-next':
       if (onboardStep === 0) { draft.name = $('#onb-name').value.trim() || 'Aventurier'; }
+      if (onboardStep === 2) readBody('onb', draft.body);
       onboardStep++; render(); break;
     case 'onb-level': draft.level = +v; render(); break;
+    case 'onb-pain': readBody('onb', draft.body); draft.body.pains = v ? toggle(draft.body.pains, v) : []; render(); break;
+    case 'set-pain': {
+      const b = state.profile.body = { pains: [], ...body() };
+      b.pains = v ? toggle(b.pains || [], v) : [];
+      save(); refreshDaily(); render(); break;
+    }
     case 'onb-int': draft.interests = toggle(draft.interests, v); render(); break;
     case 'onb-fmt': draft.formats = toggle(draft.formats, v); render(); break;
     case 'onb-finish':
-      state.profile = { name: draft.name, level: draft.level, interests: draft.interests, formats: draft.formats.length ? draft.formats : FORMATS.map(f => f.id) };
+      state.profile = { name: draft.name, level: draft.level, interests: draft.interests, formats: draft.formats.length ? draft.formats : FORMATS.map(f => f.id), body: draft.body };
       state.settings.reminders = [...new Set(draft.reminders)].sort();
       save(); ensureDaily(); ensureWeekly(); tab = 'hero'; render();
       toast(`Bienvenue, ${draft.name} !`, 'Ton premier défi t\'attend dans l\'onglet Défis.');
@@ -770,7 +894,7 @@ document.addEventListener('click', e => {
     case 'add-reminder': state.settings.reminders.push('20:00'); save(); render(); break;
     case 'del-reminder': state.settings.reminders.splice(+v, 1); save(); render(); break;
     case 'install': deferredInstall?.prompt(); deferredInstall = null; break;
-    case 'set-level': state.profile.level = +v; state.daily.date = null; save(); render(); toast('Défis recalculés', 'Tes défis du jour sont adaptés.'); break;
+    case 'set-level': state.profile.level = +v; save(); refreshDaily(); render(); break;
     case 'set-int': state.profile.interests = toggle(state.profile.interests, v); state.cultureDaily = { date: null, ids: [] }; save(); render(); break;
     case 'set-fmt': state.profile.formats = toggle(state.profile.formats, v); state.cultureDaily = { date: null, ids: [] }; save(); render(); break;
     case 'export': exportData(); break;
@@ -785,6 +909,16 @@ document.addEventListener('change', e => {
   if (t.dataset.reminder !== undefined) draft.reminders[+t.dataset.reminder] = t.value;
   if (t.dataset.setreminder !== undefined && t.value) { state.settings.reminders[+t.dataset.setreminder] = t.value; save(); }
   if (t.id === 'set-name') { state.profile.name = t.value.trim() || state.profile.name; save(); }
+  if (['set-age', 'set-height', 'set-weight'].includes(t.id)) {
+    state.profile.body = readBody('set', { pains: [], ...body() });
+    save(); refreshDaily(); render();
+  }
+  if (t.id === 'set-kcal') {
+    const n = Math.round(+t.value);
+    const b = state.profile.body = { pains: [], ...body() };
+    if (t.value === '') delete b.kcalGoal; else if (n >= 50 && n <= 10000) b.kcalGoal = n;
+    save(); render();
+  }
   if (t.id === 'import-file' && t.files[0]) importData(t.files[0]);
 });
 

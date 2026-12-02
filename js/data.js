@@ -2,22 +2,37 @@
 
 // base = répétitions (ou secondes) par niveau de forme : [débutant, intermédiaire, avancé]
 export const EXERCISES = [
-  { id: 'pompes', name: 'Pompes', icon: '💪', stat: 'force', unit: 'rép.', base: [8, 15, 25], xp: 2, tip: 'Corps gainé, descends la poitrine près du sol. Trop dur ? Fais-les sur les genoux.' },
-  { id: 'pompes-inclinees', name: 'Pompes inclinées', icon: '🪑', stat: 'force', unit: 'rép.', base: [10, 15, 20], xp: 1.5, tip: 'Mains sur une table ou un plan de travail, idéal pour débuter.' },
-  { id: 'squats', name: 'Squats', icon: '🦵', stat: 'force', unit: 'rép.', base: [15, 25, 40], xp: 1.2, tip: 'Pieds largeur d\'épaules, fesses en arrière, dos droit, talons au sol.' },
-  { id: 'fentes', name: 'Fentes alternées', icon: '🚶', stat: 'force', unit: 'rép.', base: [10, 20, 30], xp: 1.4, tip: 'Grand pas en avant, genou arrière proche du sol, alterne les jambes.' },
-  { id: 'dips', name: 'Dips sur chaise', icon: '🪑', stat: 'force', unit: 'rép.', base: [8, 12, 20], xp: 2, tip: 'Mains sur le bord d\'une chaise stable, descends en pliant les coudes vers l\'arrière.' },
-  { id: 'pont', name: 'Pont fessier', icon: '🌉', stat: 'force', unit: 'rép.', base: [15, 25, 35], xp: 1, tip: 'Allongé sur le dos, pieds au sol, monte le bassin et serre les fessiers 1 s en haut.' },
-  { id: 'gainage', name: 'Gainage (planche)', icon: '🧱', stat: 'endurance', unit: 's', base: [30, 60, 90], xp: 0.5, tip: 'Sur les avant-bras, corps aligné de la tête aux talons, respire calmement.' },
-  { id: 'chaise', name: 'Chaise contre un mur', icon: '🧍', stat: 'endurance', unit: 's', base: [30, 45, 75], xp: 0.5, tip: 'Dos plaqué au mur, cuisses parallèles au sol. Ça brûle, c\'est normal !' },
-  { id: 'burpees', name: 'Burpees', icon: '🔥', stat: 'endurance', unit: 'rép.', base: [5, 10, 20], xp: 3, tip: 'Accroupi, jambes en arrière, pompe (optionnelle), retour et saut. Va à ton rythme.' },
-  { id: 'jumping-jacks', name: 'Jumping jacks', icon: '⭐', stat: 'endurance', unit: 'rép.', base: [25, 40, 60], xp: 0.6, tip: 'Saute en écartant bras et jambes, puis reviens. Parfait pour réveiller le corps.' },
-  { id: 'mountain-climbers', name: 'Mountain climbers', icon: '⛰️', stat: 'endurance', unit: 'rép.', base: [20, 30, 50], xp: 0.8, tip: 'En position de pompe, ramène les genoux vers la poitrine en alternance, vite.' },
-  { id: 'montees-genoux', name: 'Montées de genoux', icon: '🏃', stat: 'endurance', unit: 's', base: [30, 45, 60], xp: 0.6, tip: 'Course sur place en montant les genoux à hauteur de hanches.' },
-  { id: 'crunchs', name: 'Crunchs', icon: '🎯', stat: 'force', unit: 'rép.', base: [15, 25, 40], xp: 0.8, tip: 'Sur le dos, genoux pliés, décolle les épaules sans tirer sur la nuque.' },
-  { id: 'superman', name: 'Superman', icon: '🦸', stat: 'souplesse', unit: 'rép.', base: [10, 15, 20], xp: 1, tip: 'À plat ventre, lève bras et jambes en même temps, tiens 2 s. Super pour le dos.' },
-  { id: 'etirements', name: 'Étirements complets', icon: '🧘', stat: 'souplesse', unit: 'min', base: [5, 8, 10], xp: 8, tip: 'Ischios, quadriceps, épaules, dos : 30 s par position, sans à-coups.' },
-  { id: 'mobilite', name: 'Mobilité des hanches', icon: '🌀', stat: 'souplesse', unit: 'min', base: [3, 5, 8], xp: 8, tip: 'Cercles de hanches, fente basse, position du pigeon. Respire profondément.' },
+  { id: 'pompes', name: 'Pompes', icon: '💪', stat: 'force', unit: 'rép.', base: [8, 15, 25], xp: 2, met: 8, sec: 3, zones: ['epaules', 'poignets'], tip: 'Corps gainé, descends la poitrine près du sol. Trop dur ? Fais-les sur les genoux.' },
+  { id: 'pompes-inclinees', name: 'Pompes inclinées', icon: '🪑', stat: 'force', unit: 'rép.', base: [10, 15, 20], xp: 1.5, met: 5, sec: 2.5, zones: ['poignets'], tip: 'Mains sur une table ou un plan de travail, idéal pour débuter.' },
+  { id: 'squats', name: 'Squats', icon: '🦵', stat: 'force', unit: 'rép.', base: [15, 25, 40], xp: 1.2, met: 5, sec: 3, zones: ['genoux'], tip: 'Pieds largeur d\'épaules, fesses en arrière, dos droit, talons au sol.' },
+  { id: 'fentes', name: 'Fentes alternées', icon: '🚶', stat: 'force', unit: 'rép.', base: [10, 20, 30], xp: 1.4, met: 5, sec: 3, zones: ['genoux'], tip: 'Grand pas en avant, genou arrière proche du sol, alterne les jambes.' },
+  { id: 'dips', name: 'Dips sur chaise', icon: '🪑', stat: 'force', unit: 'rép.', base: [8, 12, 20], xp: 2, met: 5, sec: 3, zones: ['epaules', 'poignets'], tip: 'Mains sur le bord d\'une chaise stable, descends en pliant les coudes vers l\'arrière.' },
+  { id: 'pont', name: 'Pont fessier', icon: '🌉', stat: 'force', unit: 'rép.', base: [15, 25, 35], xp: 1, met: 3.5, sec: 3, zones: [], tip: 'Allongé sur le dos, pieds au sol, monte le bassin et serre les fessiers 1 s en haut.' },
+  { id: 'gainage', name: 'Gainage (planche)', icon: '🧱', stat: 'endurance', unit: 's', base: [30, 60, 90], xp: 0.5, met: 4, zones: [], tip: 'Sur les avant-bras, corps aligné de la tête aux talons, respire calmement.' },
+  { id: 'chaise', name: 'Chaise contre un mur', icon: '🧍', stat: 'endurance', unit: 's', base: [30, 45, 75], xp: 0.5, met: 4, zones: ['genoux'], tip: 'Dos plaqué au mur, cuisses parallèles au sol. Ça brûle, c\'est normal !' },
+  { id: 'burpees', name: 'Burpees', icon: '🔥', stat: 'endurance', unit: 'rép.', base: [5, 10, 20], xp: 3, met: 8, sec: 5, zones: ['genoux', 'dos', 'epaules', 'poignets', 'chevilles'], impact: true, tip: 'Accroupi, jambes en arrière, pompe (optionnelle), retour et saut. Va à ton rythme.' },
+  { id: 'jumping-jacks', name: 'Jumping jacks', icon: '⭐', stat: 'endurance', unit: 'rép.', base: [25, 40, 60], xp: 0.6, met: 7.7, sec: 1, zones: ['genoux', 'chevilles'], impact: true, tip: 'Saute en écartant bras et jambes, puis reviens. Parfait pour réveiller le corps.' },
+  { id: 'mountain-climbers', name: 'Mountain climbers', icon: '⛰️', stat: 'endurance', unit: 'rép.', base: [20, 30, 50], xp: 0.8, met: 8, sec: 1, zones: ['poignets', 'epaules'], tip: 'En position de pompe, ramène les genoux vers la poitrine en alternance, vite.' },
+  { id: 'montees-genoux', name: 'Montées de genoux', icon: '🏃', stat: 'endurance', unit: 's', base: [30, 45, 60], xp: 0.6, met: 8, zones: ['genoux', 'chevilles'], impact: true, tip: 'Course sur place en montant les genoux à hauteur de hanches.' },
+  { id: 'crunchs', name: 'Crunchs', icon: '🎯', stat: 'force', unit: 'rép.', base: [15, 25, 40], xp: 0.8, met: 3.8, sec: 2.5, zones: ['dos'], tip: 'Sur le dos, genoux pliés, décolle les épaules sans tirer sur la nuque.' },
+  { id: 'superman', name: 'Superman', icon: '🦸', stat: 'souplesse', unit: 'rép.', base: [10, 15, 20], xp: 1, met: 3.5, sec: 4, zones: ['dos'], tip: 'À plat ventre, lève bras et jambes en même temps, tiens 2 s. Super pour le dos.' },
+  { id: 'etirements', name: 'Étirements complets', icon: '🧘', stat: 'souplesse', unit: 'min', base: [5, 8, 10], xp: 8, met: 2.3, zones: [], tip: 'Ischios, quadriceps, épaules, dos : 30 s par position, sans à-coups.' },
+  { id: 'mobilite', name: 'Mobilité des hanches', icon: '🌀', stat: 'souplesse', unit: 'min', base: [3, 5, 8], xp: 8, met: 2.5, zones: [], tip: 'Cercles de hanches, fente basse, position du pigeon. Respire profondément.' },
+  { id: 'gainage-lateral', name: 'Gainage latéral', icon: '📐', stat: 'endurance', unit: 's', base: [20, 30, 45], xp: 0.6, met: 4, zones: ['epaules'], tip: 'Sur un avant-bras, corps aligné sur le côté. Fais la moitié du temps de chaque côté.' },
+  { id: 'dead-bug', name: 'Dead bug', icon: '🐞', stat: 'force', unit: 'rép.', base: [10, 16, 24], xp: 1, met: 3.5, sec: 3, zones: [], tip: 'Sur le dos, bras tendus vers le plafond, tends lentement bras et jambe opposés en gardant le bas du dos collé au sol.' },
+  { id: 'bird-dog', name: 'Bird dog', icon: '🐕', stat: 'souplesse', unit: 'rép.', base: [10, 14, 20], xp: 1, met: 3, sec: 4, zones: [], tip: 'À quatre pattes, tends un bras et la jambe opposée, tiens 2 s, alterne. Très doux pour le dos.' },
+  { id: 'marche', name: 'Marche rapide', icon: '🚶', stat: 'endurance', unit: 'min', base: [15, 20, 30], xp: 1.5, met: 4.3, zones: [], daily: false, tip: 'Un bon rythme, tu peux parler mais pas chanter. Idéal pour démarrer en douceur.' },
+  { id: 'course', name: 'Course à pied', icon: '👟', stat: 'endurance', unit: 'min', base: [10, 20, 30], xp: 3, met: 8.3, zones: ['genoux', 'chevilles'], impact: true, daily: false, tip: 'Commence lentement, alterne marche et course si besoin.' },
+  { id: 'velo', name: 'Vélo', icon: '🚴', stat: 'endurance', unit: 'min', base: [15, 30, 45], xp: 2.5, met: 6.8, zones: [], daily: false, tip: 'Rythme modéré, selle bien réglée pour préserver les genoux.' },
+];
+
+// Zones sensibles : les exercices qui les sollicitent sont écartés des défis du jour
+export const PAIN_ZONES = [
+  { id: 'genoux', label: 'Genoux', icon: '🦵' },
+  { id: 'dos', label: 'Dos', icon: '🔙' },
+  { id: 'epaules', label: 'Épaules', icon: '💪' },
+  { id: 'poignets', label: 'Poignets', icon: '✋' },
+  { id: 'chevilles', label: 'Chevilles', icon: '🦶' },
 ];
 
 export const STATS = {
