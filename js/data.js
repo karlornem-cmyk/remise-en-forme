@@ -24,6 +24,31 @@ export const EXERCISES = [
   { id: 'marche', name: 'Marche rapide', icon: '🚶', stat: 'endurance', unit: 'min', base: [15, 20, 30], xp: 1.5, met: 4.3, zones: [], daily: false, tip: 'Un bon rythme, tu peux parler mais pas chanter. Idéal pour démarrer en douceur.' },
   { id: 'course', name: 'Course à pied', icon: '👟', stat: 'endurance', unit: 'min', base: [10, 20, 30], xp: 3, met: 8.3, zones: ['genoux', 'chevilles'], impact: true, daily: false, tip: 'Commence lentement, alterne marche et course si besoin.' },
   { id: 'velo', name: 'Vélo', icon: '🚴', stat: 'endurance', unit: 'min', base: [15, 30, 45], xp: 2.5, met: 6.8, zones: [], daily: false, tip: 'Rythme modéré, selle bien réglée pour préserver les genoux.' },
+  // --- Avec matériel (equip = un des matériels suffit) ---
+  { id: 'curl', name: 'Curl biceps', icon: '💪', stat: 'force', unit: 'rép.', base: [10, 12, 15], xp: 1.3, met: 3.5, sec: 3, zones: ['poignets'], equip: ['halteres', 'kettlebell'], tip: 'Coudes collés au corps, monte la charge sans balancer le buste, redescends lentement.' },
+  { id: 'developpe-epaules', name: 'Développé épaules', icon: '🏋️', stat: 'force', unit: 'rép.', base: [8, 10, 12], xp: 1.8, met: 4, sec: 3, zones: ['epaules'], equip: ['halteres', 'kettlebell'], tip: 'Debout, gainé, pousse les charges au-dessus de la tête sans cambrer le dos.' },
+  { id: 'rowing', name: 'Rowing penché', icon: '🚣', stat: 'force', unit: 'rép.', base: [10, 12, 15], xp: 1.6, met: 4, sec: 3, zones: ['dos'], equip: ['halteres', 'kettlebell'], tip: 'Buste penché, dos plat, tire la charge vers la hanche en serrant les omoplates.' },
+  { id: 'goblet-squat', name: 'Squat goblet', icon: '🏆', stat: 'force', unit: 'rép.', base: [10, 15, 20], xp: 1.7, met: 5, sec: 3, zones: ['genoux'], equip: ['halteres', 'kettlebell'], tip: 'Charge tenue contre la poitrine, descends en gardant le dos droit et les talons au sol.' },
+  { id: 'souleve-roumain', name: 'Soulevé de terre roumain', icon: '🏗️', stat: 'force', unit: 'rép.', base: [10, 12, 15], xp: 1.7, met: 5, sec: 3, zones: ['dos'], equip: ['halteres', 'kettlebell'], tip: 'Jambes presque tendues, bascule le buste en poussant les fesses en arrière, dos bien plat.' },
+  { id: 'swing', name: 'Kettlebell swing', icon: '🔔', stat: 'endurance', unit: 'rép.', base: [15, 20, 30], xp: 1.3, met: 9.8, sec: 2, zones: ['dos'], equip: ['kettlebell'], tip: 'Le mouvement vient des hanches, pas des bras : pousse le bassin vers l\'avant, bras relâchés.' },
+  { id: 'tirage-elastique', name: 'Tirage à l\'élastique', icon: '🎗️', stat: 'force', unit: 'rép.', base: [12, 15, 20], xp: 1, met: 3.5, sec: 3, zones: [], equip: ['elastique'], tip: 'Élastique accroché devant toi, tire vers la poitrine en serrant les omoplates.' },
+  { id: 'ecartes-elastique', name: 'Écartés à l\'élastique', icon: '🎀', stat: 'souplesse', unit: 'rép.', base: [12, 15, 20], xp: 1, met: 3, sec: 3, zones: ['epaules'], equip: ['elastique'], tip: 'Bras tendus devant toi, ouvre l\'élastique jusqu\'à la poitrine. Excellent pour la posture.' },
+  { id: 'pas-lateraux', name: 'Pas latéraux à l\'élastique', icon: '🦀', stat: 'endurance', unit: 'rép.', base: [20, 30, 40], xp: 0.6, met: 4, sec: 1.5, zones: [], equip: ['elastique'], tip: 'Élastique autour des chevilles ou des genoux, semi-accroupi, avance en pas chassés.' },
+  { id: 'tractions', name: 'Tractions', icon: '🧗', stat: 'force', unit: 'rép.', base: [2, 5, 10], xp: 4, met: 8, sec: 4, zones: ['epaules', 'poignets'], equip: ['barre'], tip: 'Trop dur ? Fais des tractions négatives : saute en haut et redescends le plus lentement possible.' },
+  { id: 'suspension', name: 'Suspension à la barre', icon: '🐒', stat: 'endurance', unit: 's', base: [20, 30, 45], xp: 0.7, met: 3, zones: ['epaules', 'poignets'], equip: ['barre'], tip: 'Suspendu bras tendus, épaules engagées. Décompresse le dos et renforce la poigne.' },
+  { id: 'releves-genoux', name: 'Relevés de genoux suspendu', icon: '🦵', stat: 'force', unit: 'rép.', base: [6, 10, 15], xp: 1.6, met: 4, sec: 3, zones: ['epaules'], equip: ['barre'], tip: 'Suspendu à la barre, monte les genoux vers la poitrine sans te balancer.' },
+  { id: 'corde', name: 'Corde à sauter', icon: '🪢', stat: 'endurance', unit: 'min', base: [2, 3, 5], xp: 8, met: 11.8, zones: ['genoux', 'chevilles'], impact: true, equip: ['corde'], tip: 'Petits sauts sur l\'avant des pieds, poignets qui tournent. Fais des pauses si besoin.' },
+  { id: 'step-ups', name: 'Montées sur marche', icon: '🪜', stat: 'endurance', unit: 'rép.', base: [16, 24, 30], xp: 0.9, met: 6, sec: 2, zones: ['genoux'], equip: ['step'], tip: 'Monte sur la marche en poussant sur le talon, alterne les jambes.' },
+];
+
+// Matériel : weighted = on demande la charge (kg), ref = charge de référence par niveau de forme
+export const EQUIPMENT = [
+  { id: 'halteres', label: 'Haltères', icon: '🏋️', weighted: true, ref: [4, 8, 12] },
+  { id: 'kettlebell', label: 'Kettlebell', icon: '🔔', weighted: true, ref: [8, 12, 16] },
+  { id: 'elastique', label: 'Élastiques', icon: '🎗️' },
+  { id: 'barre', label: 'Barre de traction', icon: '🧗' },
+  { id: 'corde', label: 'Corde à sauter', icon: '🪢' },
+  { id: 'step', label: 'Marche / step', icon: '🪜' },
 ];
 
 // Zones sensibles : les exercices qui les sollicitent sont écartés des défis du jour

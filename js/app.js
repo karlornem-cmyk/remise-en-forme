@@ -1,4 +1,4 @@
-import { EXERCISES, PAIN_ZONES, STATS, INTERESTS, FORMATS, CATALOG, TITLES, ACHIEVEMENTS } from './data.js';
+import { EXERCISES, EQUIPMENT, PAIN_ZONES, STATS, INTERESTS, FORMATS, CATALOG, TITLES, ACHIEVEMENTS } from './data.js';
 
 // ---------- Stockage ----------
 const KEY = 'remise-en-forme:v1';
@@ -187,8 +187,28 @@ function adaptMult() {
 }
 const avoidImpact = () => { const i = bmi(); return (i && i >= 30) || body().age >= 65; };
 // Exercice possible en défi du jour : pas de zone douloureuse sollicitée, pas de sauts si déconseillés
+// Matériel possédé : { halteres: 10, elastique: true, ... } (nombre = charge en kg)
+const gear = () => state.profile?.equipment || {};
+const ownedEquip = ex => (ex.equip || []).find(id => gear()[id]);
+const hasEquip = ex => !ex.equip || !!ownedEquip(ex);
+// Charge plus lourde que la référence du niveau -> moins de répétitions (et inversement)
+function loadMult(ex) {
+  const id = ownedEquip(ex);
+  const eq = EQUIPMENT.find(e => e.id === id);
+  const kg = gear()[id];
+  if (!eq?.weighted || typeof kg !== 'number') return 1;
+  return Math.min(1.5, Math.max(0.6, eq.ref[fitness()] / kg));
+}
+function equipLabel(ex) {
+  const id = ownedEquip(ex);
+  const eq = EQUIPMENT.find(e => e.id === id);
+  if (!eq) return '';
+  const kg = gear()[id];
+  return `${eq.icon} ${eq.label}${eq.weighted && typeof kg === 'number' ? ` ${kg} kg` : ''}`;
+}
 function allowed(ex) {
   if (ex.daily === false) return false;
+  if (!hasEquip(ex)) return false;
   const pains = body().pains || [];
   if ((ex.zones || []).some(z => pains.includes(z))) return false;
   if (ex.impact && avoidImpact()) return false;
@@ -233,7 +253,7 @@ function refreshDaily() {
 const fitness = () => state.profile?.level ?? 0;
 function scaledAmount(ex) {
   const lvl = levelInfo().lvl;
-  const mult = (1 + Math.min(lvl - 1, 30) * 0.04) * adaptMult(); // +4 % par niveau, plafonné
+  const mult = (1 + Math.min(lvl - 1, 30) * 0.04) * adaptMult() * loadMult(ex); // +4 % par niveau, plafonné
   const raw = Math.max(1, ex.base[fitness()] * mult);
   return ex.unit === 'min' || raw < 20 ? Math.round(raw) : Math.round(raw / 5) * 5;
 }
@@ -249,7 +269,9 @@ function ensureDaily() {
   const picks = [];
   for (const stat of ['force', 'endurance', rnd() < 0.5 ? 'souplesse' : null]) {
     const free = e => !picks.includes(e);
-    const ex = shuffle(pool.filter(e => free(e) && (!stat || e.stat === stat)), rnd)[0] || shuffle(pool.filter(free), rnd)[0];
+    // Pour la force et l'endurance, une chance sur 2,5 de piocher d'abord un exercice avec ton matériel
+    const withGear = pool.filter(e => e.equip && free(e) && (!stat || e.stat === stat));
+    const ex = (stat && withGear.length && rnd() < 0.4 ? shuffle(withGear, rnd)[0] : null) || shuffle(pool.filter(e => free(e) && (!stat || e.stat === stat)), rnd)[0] || shuffle(pool.filter(free), rnd)[0];
     if (ex) picks.push(ex);
   }
   state.daily = {
@@ -533,7 +555,7 @@ function importData(file) {
 let tab = 'hero';
 let cultureFilter = '';
 let onboardStep = 0;
-let draft = { name: '', level: 0, interests: [], formats: ['livre', 'doc', 'film'], reminders: ['08:00', '12:30', '18:30'], body: { pains: [] } };
+let draft = { name: '', level: 0, interests: [], formats: ['livre', 'doc', 'film'], reminders: ['08:00', '12:30', '18:30'], body: { pains: [] }, equipment: {} };
 
 // Champs « Mon corps », partagés entre le questionnaire et les réglages
 const BODY_FIELDS = [
@@ -543,6 +565,24 @@ const BODY_FIELDS = [
 ];
 const bodyInputs = (b, prefix) => `<div class="body-grid">${BODY_FIELDS.map(f => `<label class="field">${f.label} (${f.unit})<input type="number" inputmode="numeric" id="${prefix}-${f.key}" min="${f.min}" max="${f.max}" value="${b[f.key] ?? ''}" placeholder="—"></label>`).join('')}</div>`;
 const painChips = (pains, action) => `<div class="chips"><button class="chip ${!pains.length ? 'on' : ''}" data-action="${action}" data-v="">👍 Aucune</button>${PAIN_ZONES.map(z => `<button class="chip ${pains.includes(z.id) ? 'on' : ''}" data-action="${action}" data-v="${z.id}">${z.icon} ${z.label}</button>`).join('')}</div>`;
+const equipChips = (eqs, action, prefix) => `<div class="chips"><button class="chip ${!Object.keys(eqs).length ? 'on' : ''}" data-action="${action}" data-v="">🙌 Aucun (poids du corps)</button>${EQUIPMENT.map(e => `<button class="chip ${eqs[e.id] ? 'on' : ''}" data-action="${action}" data-v="${e.id}">${e.icon} ${e.label}</button>`).join('')}</div>
+  ${EQUIPMENT.filter(e => e.weighted && eqs[e.id]).map(e => `<label class="field inline">${e.icon} Poids de ${e.id === 'halteres' ? 'chaque haltère' : 'ta kettlebell'} (kg)<input type="number" inputmode="decimal" step="0.5" min="0.5" max="60" id="${prefix}-kg-${e.id}" value="${typeof eqs[e.id] === 'number' ? eqs[e.id] : ''}" placeholder="kg"></label>`).join('')}`;
+function readEquipKg(prefix, eqs) {
+  for (const e of EQUIPMENT.filter(e => e.weighted && eqs[e.id])) {
+    const el = $(`#${prefix}-kg-${e.id}`);
+    if (!el) continue;
+    const kg = Math.round(+el.value * 2) / 2;
+    eqs[e.id] = kg >= 0.5 && kg <= 60 ? kg : true;
+  }
+  return eqs;
+}
+function toggleEquip(eqs, id, fit) {
+  if (!id) return {};
+  if (eqs[id]) { const { [id]: _, ...rest } = eqs; return rest; }
+  const eq = EQUIPMENT.find(e => e.id === id);
+  return { ...eqs, [id]: eq.weighted ? eq.ref[fit] : true };
+}
+
 function readBody(prefix, target) {
   for (const f of BODY_FIELDS) {
     const el = $(`#${prefix}-${f.key}`);
@@ -604,6 +644,9 @@ function viewOnboarding() {
       <h3>As-tu des douleurs ?</h3>
       <p class="muted small">Les exercices qui sollicitent ces zones seront écartés de tes défis.</p>
       ${painChips(draft.body.pains, 'onb-pain')}
+      <h3>Ton matériel</h3>
+      <p class="muted small">Coche ce que tu as : des exercices avec ce matériel s'ajouteront à tes défis.</p>
+      ${equipChips(draft.equipment, 'onb-eq', 'onb')}
       <button class="btn primary block" data-action="onb-next">Suivant</button>`,
     () => `
       <h2>Tes centres d'intérêt</h2>
@@ -691,7 +734,7 @@ function viewDefis() {
           <h3>${ex.name}</h3>
           <div class="ch-amount">${c.amount} <small>${ex.unit}</small></div>
           <p class="muted small">${esc(ex.tip)}</p>
-          <div class="tags"><span class="tag" style="--c:${STATS[ex.stat].color}">${STATS[ex.stat].icon} ${STATS[ex.stat].name}</span><span class="tag xp">+${c.xp} XP</span>${kcal ? `<span class="tag">🔥 ≈ ${kcal} kcal</span>` : ''}</div>
+          <div class="tags"><span class="tag" style="--c:${STATS[ex.stat].color}">${STATS[ex.stat].icon} ${STATS[ex.stat].name}</span><span class="tag xp">+${c.xp} XP</span>${kcal ? `<span class="tag">🔥 ≈ ${kcal} kcal</span>` : ''}${ex.equip ? `<span class="tag">${equipLabel(ex)}</span>` : ''}</div>
         </div>
         ${c.done ? '<div class="check">✓</div>' : `<button class="btn primary" data-action="complete" data-v="${i}">Fait !</button>`}
       </article>`;
@@ -701,7 +744,7 @@ function viewDefis() {
       <h2>Séance libre</h2>
       <p class="muted small">Tu as fait plus ? Note-le, tout effort compte.</p>
       <div class="row">
-        <select id="free-exo">${EXERCISES.map(e => `<option value="${e.id}">${e.icon} ${e.name} (${e.unit})</option>`).join('')}</select>
+        <select id="free-exo">${EXERCISES.filter(hasEquip).map(e => `<option value="${e.id}">${e.icon} ${e.name} (${e.unit})</option>`).join('')}</select>
         <input id="free-amount" type="number" inputmode="numeric" min="1" placeholder="Qté">
         <button class="btn" data-action="free">Ajouter</button>
       </div>
@@ -812,6 +855,11 @@ function viewReglages() {
       <p class="muted small">${body().weight ? `Atteins-le pour gagner +${KCAL_XP} XP. Estimations indicatives : les défis au poids du corps brûlent peu, la marche, le vélo et la course beaucoup plus.` : 'Indique ton poids pour activer le suivi des calories.'}</p>
     </section>
     <section class="card">
+      <h2>🏋️ Mon matériel</h2>
+      <p class="muted small">Tes défis piochent aussi dans les exercices avec ce matériel. Le nombre de répétitions s'adapte au poids de tes charges.</p>
+      ${equipChips(gear(), 'set-eq', 'set')}
+    </section>
+    <section class="card">
       <h2>🧭 Profil</h2>
       <label class="field">Pseudo<input id="set-name" maxlength="24" value="${esc(state.profile.name)}"></label>
       <p class="small">Forme de départ</p>
@@ -830,7 +878,7 @@ function viewReglages() {
         <button class="btn danger" data-action="reset">Tout effacer</button>
       </div>
     </section>
-    <p class="muted small center">Remise en forme · v1.1</p>`;
+    <p class="muted small center">Remise en forme · v1.2</p>`;
 }
 
 const TABS = [
@@ -865,10 +913,12 @@ document.addEventListener('click', e => {
     case 'tab': tab = v; render(); window.scrollTo(0, 0); break;
     case 'onb-next':
       if (onboardStep === 0) { draft.name = $('#onb-name').value.trim() || 'Aventurier'; }
-      if (onboardStep === 2) readBody('onb', draft.body);
+      if (onboardStep === 2) { readBody('onb', draft.body); readEquipKg('onb', draft.equipment); }
       onboardStep++; render(); break;
     case 'onb-level': draft.level = +v; render(); break;
-    case 'onb-pain': readBody('onb', draft.body); draft.body.pains = v ? toggle(draft.body.pains, v) : []; render(); break;
+    case 'onb-eq': readBody('onb', draft.body); readEquipKg('onb', draft.equipment); draft.equipment = toggleEquip(draft.equipment, v, draft.level); render(); break;
+    case 'set-eq': state.profile.equipment = toggleEquip({ ...gear() }, v, fitness()); save(); refreshDaily(); render(); break;
+    case 'onb-pain': readBody('onb', draft.body); readEquipKg('onb', draft.equipment); draft.body.pains = v ? toggle(draft.body.pains, v) : []; render(); break;
     case 'set-pain': {
       const b = state.profile.body = { pains: [], ...body() };
       b.pains = v ? toggle(b.pains || [], v) : [];
@@ -877,7 +927,7 @@ document.addEventListener('click', e => {
     case 'onb-int': draft.interests = toggle(draft.interests, v); render(); break;
     case 'onb-fmt': draft.formats = toggle(draft.formats, v); render(); break;
     case 'onb-finish':
-      state.profile = { name: draft.name, level: draft.level, interests: draft.interests, formats: draft.formats.length ? draft.formats : FORMATS.map(f => f.id), body: draft.body };
+      state.profile = { name: draft.name, level: draft.level, interests: draft.interests, formats: draft.formats.length ? draft.formats : FORMATS.map(f => f.id), body: draft.body, equipment: draft.equipment };
       state.settings.reminders = [...new Set(draft.reminders)].sort();
       save(); ensureDaily(); ensureWeekly(); tab = 'hero'; render();
       toast(`Bienvenue, ${draft.name} !`, 'Ton premier défi t\'attend dans l\'onglet Défis.');
@@ -911,6 +961,10 @@ document.addEventListener('change', e => {
   if (t.id === 'set-name') { state.profile.name = t.value.trim() || state.profile.name; save(); }
   if (['set-age', 'set-height', 'set-weight'].includes(t.id)) {
     state.profile.body = readBody('set', { pains: [], ...body() });
+    save(); refreshDaily(); render();
+  }
+  if (t.id.startsWith('set-kg-')) {
+    state.profile.equipment = readEquipKg('set', { ...gear() });
     save(); refreshDaily(); render();
   }
   if (t.id === 'set-kcal') {
