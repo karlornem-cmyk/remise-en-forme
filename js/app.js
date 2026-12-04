@@ -281,6 +281,28 @@ function ensureDaily() {
   save();
 }
 
+// Remplace un défi non fait par un autre exercice du même type (sans toucher à la série ni à l'XP)
+function swapChallenge(i, dropGear) {
+  const c = state.daily.challenges[i];
+  if (!c || c.done) return;
+  const old = EXERCISES.find(e => e.id === c.exo);
+  if (dropGear && old.equip) {
+    const eq = { ...gear() };
+    for (const id of old.equip) delete eq[id];
+    state.profile.equipment = eq;
+  }
+  const used = state.daily.challenges.map(x => x.exo);
+  state.daily.swapped = [...new Set([...(state.daily.swapped || []), old.id])];
+  const pool = EXERCISES.filter(e => allowed(e) && !used.includes(e.id) && !state.daily.swapped.includes(e.id));
+  const same = pool.filter(e => e.stat === old.stat);
+  const next = shuffle(same.length ? same : pool)[0];
+  if (!next) { toast('Pas d\'autre exercice disponible', 'Coche plus de matériel ou retire une douleur dans les réglages.'); return; }
+  const amount = scaledAmount(next);
+  state.daily.challenges[i] = { exo: next.id, amount, xp: xpFor(next, amount), done: false };
+  save(); render();
+  toast(dropGear ? 'Matériel retiré de ton profil' : 'Exercice changé', `${next.icon} ${next.name} : ${amount} ${next.unit}`);
+}
+
 function completeChallenge(i) {
   const c = state.daily.challenges[i];
   if (!c || c.done) return;
@@ -721,7 +743,7 @@ function viewDefis() {
   const all = state.daily.challenges.every(c => c.done);
   return `
     <h1 class="page-title">Défis du jour</h1>
-    <p class="muted">Valide les 3 défis pour un bonus de <strong>+50 XP</strong>. Ils changent chaque jour et grandissent avec ton niveau.</p>
+    <p class="muted">Valide les 3 défis pour un bonus de <strong>+50 XP</strong>. Ils changent chaque jour et grandissent avec ton niveau. Un exercice ne te convient pas ? Touche « 🔄 Changer ».</p>
     ${pains.length ? `<p class="muted small">🩹 Défis adaptés à tes douleurs (${pains.join(', ')}). Si une douleur persiste ou s'aggrave, demande l'avis d'un médecin ou d'un kiné.</p>` : ''}
     ${kcalCard()}
     ${state.daily.challenges.map((c, i) => {
@@ -736,7 +758,7 @@ function viewDefis() {
           <p class="muted small">${esc(ex.tip)}</p>
           <div class="tags"><span class="tag" style="--c:${STATS[ex.stat].color}">${STATS[ex.stat].icon} ${STATS[ex.stat].name}</span><span class="tag xp">+${c.xp} XP</span>${kcal ? `<span class="tag">🔥 ≈ ${kcal} kcal</span>` : ''}${ex.equip ? `<span class="tag">${equipLabel(ex)}</span>` : ''}</div>
         </div>
-        ${c.done ? '<div class="check">✓</div>' : `<button class="btn primary" data-action="complete" data-v="${i}">Fait !</button>`}
+        ${c.done ? '<div class="check">✓</div>' : `<div class="ch-actions"><button class="btn primary" data-action="complete" data-v="${i}">Fait !</button><button class="btn small ghost" data-action="swap" data-v="${i}" title="Remplacer par un autre exercice">🔄 Changer</button>${ex.equip ? `<button class="btn small ghost" data-action="swap-gear" data-v="${i}">Pas ce matériel</button>` : ''}</div>`}
       </article>`;
     }).join('')}
     ${all ? '<div class="card notice gold"><p>🎉 Journée complète ! Reviens demain pour de nouveaux défis, ou fais une séance libre.</p></div>' : ''}
@@ -933,6 +955,8 @@ document.addEventListener('click', e => {
       toast(`Bienvenue, ${draft.name} !`, 'Ton premier défi t\'attend dans l\'onglet Défis.');
       break;
     case 'complete': completeChallenge(+v); break;
+    case 'swap': swapChallenge(+v, false); break;
+    case 'swap-gear': swapChallenge(+v, true); break;
     case 'free': { const n = +$('#free-amount').value; if (n > 0) logFree($('#free-exo').value, n); else toast('Indique une quantité'); break; }
     case 'work': setWork(v, el.dataset.s); break;
     case 'cfilter': cultureFilter = v; render(); break;

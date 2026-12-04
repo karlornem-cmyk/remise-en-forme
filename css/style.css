@@ -226,3 +226,5 @@ input, select {
 .body-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .body-grid .field { margin: 8px 0; font-size: .85rem; }
 .body-grid input { width: 100%; }
+.ch-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex: none; }
+.ch-actions .btn.small { padding: 6px 8px; font-size: .75rem; }
