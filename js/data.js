@@ -209,5 +209,13 @@ export const ACHIEVEMENTS = [
   { id: 'niveau-10', icon: '⚔️', name: 'Vétéran', desc: 'Atteindre le niveau 10.', check: (s, lvl) => lvl >= 10 },
   { id: 'niveau-20', icon: '👑', name: 'Maître', desc: 'Atteindre le niveau 20.', check: (s, lvl) => lvl >= 20 },
   { id: 'quete-1', icon: '📜', name: 'Quêteur', desc: 'Terminer une quête hebdomadaire.', check: s => s.counters.quests >= 1 },
+  { id: 'serie-100', icon: '💯', name: 'Centenaire', desc: '100 jours d\'affilée.', check: s => s.streak.best >= 100 },
+  { id: 'marcheur', icon: '👣', name: 'Marcheur', desc: '100 000 pas enregistrés.', check: s => (s.counters.steps || 0) >= 100000 },
+  { id: 'globe-trotter', icon: '🌍', name: 'Globe-trotter', desc: '1 million de pas enregistrés.', check: s => (s.counters.steps || 0) >= 1000000 },
+  { id: 'hydrate', icon: '💧', name: 'Bien hydraté', desc: 'Atteindre ton objectif d\'eau 7 jours.', check: s => (s.counters.waterDays || 0) >= 7 },
+  { id: 'dormeur', icon: '😴', name: 'Marchand de sable', desc: 'Noter ton sommeil 7 fois.', check: s => (s.counters.sleepLogs || 0) >= 7 },
+  { id: 'balance', icon: '⚖️', name: 'Suivi régulier', desc: '5 pesées enregistrées.', check: s => (s.weights || []).length >= 5 },
+  { id: 'critique', icon: '✍️', name: 'Critique', desc: 'Donner ton avis sur 5 œuvres.', check: s => Object.values(s.reviews || {}).filter(r => r.stars).length >= 5 },
+  { id: 'quete-mois', icon: '🗓️', name: 'Persévérant', desc: 'Terminer une quête du mois.', check: s => (s.counters.monthlyQuests || 0) >= 1 },
   { id: 'equilibre', icon: '☯️', name: 'Esprit sain, corps sain', desc: '200 en Force et 200 en Savoir.', check: s => s.stats.force >= 200 && s.stats.savoir >= 200 },
 ];

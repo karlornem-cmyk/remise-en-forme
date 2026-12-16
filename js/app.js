@@ -143,13 +143,15 @@ function levelInfo(xp = state.xp) {
 const titleFor = lvl => [...TITLES].reverse().find(t => lvl >= t.level).title;
 
 // ---------- Gain d'XP ----------
+// Saisies bien-être : rapportent de l'XP mais ne suffisent pas à garder la série
+const PASSIVE = new Set(['water', 'water-goal', 'sleep', 'weigh', 'review']);
 function gain(xp, stat, label, extra = {}) {
   const before = levelInfo().lvl;
   state.xp += xp;
   if (stat) state.stats[stat] += xp;
   state.log.unshift({ t: Date.now(), xp, stat, label, ...extra });
-  state.log = state.log.slice(0, 500);
-  touchStreak();
+  state.log = state.log.slice(0, 2000);
+  if (!PASSIVE.has(extra.kind)) touchStreak();
   toast(`+${xp} XP${stat ? ' · ' + STATS[stat].icon + ' ' + STATS[stat].name : ''}`, label);
   checkQuests();
   checkKcal();
@@ -166,7 +168,16 @@ function touchStreak() {
   s.count = s.last && daysBetween(s.last, today) === 1 ? s.count + 1 : 1;
   s.last = today;
   s.best = Math.max(s.best, s.count);
+  const bonus = STREAK_BONUS[s.count];
+  if (bonus) {
+    state.xp += bonus;
+    state.log.unshift({ t: Date.now(), xp: bonus, label: `🔥 Série de ${s.count} jours`, kind: 'streak' });
+    setTimeout(() => toast(`🔥 ${s.count} jours d'affilée ! +${bonus} XP`, 'Bonus de série', 'gold'), 700);
+  }
 }
+// Bonus d'XP aux paliers de série
+const STREAK_BONUS = { 3: 30, 7: 100, 14: 200, 30: 500, 60: 800, 100: 1500, 365: 5000 };
+const nextStreakBonus = n => { const k = Object.keys(STREAK_BONUS).map(Number).find(k => k > n); return k ? { days: k, xp: STREAK_BONUS[k] } : null; };
 function currentStreak() {
   const s = state.streak;
   if (!s.last) return 0;
@@ -333,6 +344,7 @@ const QUEST_POOL = [
   { id: 'defis', make: () => ({ label: 'Valider 12 défis du jour', target: 12, metric: 'challenges' }) },
   { id: 'oeuvre', make: () => ({ label: 'Terminer un livre, un film ou un documentaire', target: 1, metric: 'works' }) },
   { id: 'lecture', make: () => ({ label: 'Lire ou regarder 120 minutes', target: 120, metric: 'minutes' }) },
+  { id: 'pas', make: lvl => ({ label: `Marcher ${[30000, 45000, 60000][lvl].toLocaleString('fr')} pas`, target: [30000, 45000, 60000][lvl], metric: 'steps' }) },
   { id: 'gainage', make: lvl => ({ label: `Cumuler ${[3, 5, 8][lvl]} min de gainage`, target: [180, 300, 480][lvl], metric: 'exo:gainage', unit: 's' }) },
 ];
 
@@ -346,22 +358,44 @@ function ensureWeekly() {
   save();
 }
 
-function questProgress(q) {
-  const since = new Date(state.weekly.week + 'T00:00:00').getTime();
+const MONTH_POOL = [
+  { id: 'livre-mois', make: () => ({ label: 'Terminer un livre ce mois-ci', target: 1, metric: 'books' }) },
+  { id: 'jours-mois', make: () => ({ label: 'Être actif 20 jours ce mois-ci', target: 20, metric: 'activeDays' }) },
+  { id: 'pas-mois', make: lvl => ({ label: `Marcher ${[150000, 200000, 250000][lvl].toLocaleString('fr')} pas ce mois-ci`, target: [150000, 200000, 250000][lvl], metric: 'steps' }) },
+  { id: 'defis-mois', make: () => ({ label: 'Valider 60 défis du jour ce mois-ci', target: 60, metric: 'challenges' }) },
+  { id: 'eau-mois', make: () => ({ label: 'Atteindre ton objectif d\'eau 15 jours', target: 15, metric: 'waterDays' }) },
+  { id: 'oeuvres-mois', make: () => ({ label: 'Terminer 3 œuvres (livres, films, docs)', target: 3, metric: 'works' }) },
+];
+function ensureMonthly() {
+  const m = monthKey();
+  if (state.monthly?.month === m) return;
+  const rnd = seeded('m' + m);
+  const picks = [MONTH_POOL[0], ...shuffle(MONTH_POOL.slice(1), rnd).slice(0, 2)];
+  state.monthly = { month: m, quests: picks.map(q => ({ id: q.id, ...q.make(fitness()), xp: 500, done: false })) };
+  save();
+}
+
+function questProgress(q, since = new Date(state.weekly.week + 'T00:00:00').getTime()) {
   const logs = state.log.filter(l => l.t >= since);
+  if (q.metric === 'steps') return logs.filter(l => l.kind === 'steps').reduce((a, l) => a + l.amount, 0);
+  if (q.metric === 'books') return logs.filter(l => l.kind === 'work' && l.workType === 'livre').length;
+  if (q.metric === 'waterDays') return logs.filter(l => l.kind === 'water-goal').length;
   if (q.metric.startsWith('exo:')) { const id = q.metric.slice(4); return logs.filter(l => l.exo === id).reduce((a, l) => a + l.amount, 0); }
-  if (q.metric === 'activeDays') return new Set(logs.map(l => dayKey(new Date(l.t)))).size;
+  if (q.metric === 'activeDays') return new Set(logs.filter(l => !PASSIVE.has(l.kind) && l.kind !== 'streak').map(l => dayKey(new Date(l.t)))).size;
   if (q.metric === 'challenges') return logs.filter(l => l.kind === 'exo' && !l.label.startsWith('Activité libre')).length;
   if (q.metric === 'works') return logs.filter(l => l.kind === 'work').length;
   if (q.metric === 'minutes') return logs.filter(l => l.kind === 'minutes').reduce((a, l) => a + l.amount, 0);
   return 0;
 }
 
+const monthStart = () => new Date(state.monthly.month + '-01T00:00:00').getTime();
 function checkQuests() {
-  for (const q of state.weekly.quests) {
-    if (!q.done && questProgress(q) >= q.target) {
+  const all = [...state.weekly.quests.map(q => [q, undefined]), ...(state.monthly?.quests || []).map(q => [q, monthStart()])];
+  for (const [q, since] of all) {
+    if (!q.done && questProgress(q, since) >= q.target) {
       q.done = true;
       state.counters.quests++;
+      if (since) state.counters.monthlyQuests = (state.counters.monthlyQuests || 0) + 1;
       state.xp += q.xp;
       state.log.unshift({ t: Date.now(), xp: q.xp, label: `Quête accomplie : ${q.label}`, kind: 'quest' });
       setTimeout(() => toast(`📜 Quête accomplie ! +${q.xp} XP`, q.label, 'gold'), 900);
@@ -397,15 +431,62 @@ function dailySuggestions() {
     .filter(i => i && !state.library[i.id] && !state.hidden.includes(i.id));
 }
 
+// Goûts appris des avis : un thème noté 4-5 étoiles remonte, 1-2 étoiles descend
+function tagPrefs() {
+  const pref = {};
+  for (const [id, rv] of Object.entries(state.reviews || {})) {
+    const item = CATALOG.find(i => i.id === id);
+    if (!item || !rv.stars) continue;
+    const w = rv.stars >= 4 ? 0.6 : rv.stars <= 2 ? -0.6 : 0;
+    for (const t of item.tags) pref[t] = (pref[t] || 0) + w;
+  }
+  return pref;
+}
 function suggestions(type) {
   const ints = state.profile?.interests || [];
-  const score = item => item.tags.filter(t => ints.includes(t)).length;
+  const pref = tagPrefs();
+  const score = item => item.tags.filter(t => ints.includes(t)).length + item.tags.reduce((a, t) => a + Math.max(-1.2, Math.min(1.2, pref[t] || 0)), 0);
   return CATALOG
     .filter(i => (!type || i.type === type) && !state.library[i.id] && !state.hidden.includes(i.id))
     .map(i => ({ i, s: score(i) + seeded(i.id + monthKey())() * 0.9 }))
-    .filter(x => x.s >= 1 || ints.length === 0)
+    .filter(x => x.s >= 0.8 || ints.length === 0)
     .sort((a, b) => b.s - a.s)
     .map(x => x.i);
+}
+
+function openReview(id) {
+  const item = CATALOG.find(i => i.id === id);
+  if (!item) return;
+  const rv = (state.reviews || {})[id] || {};
+  let stars = rv.stars || 0;
+  const el = document.createElement('div');
+  el.className = 'levelup';
+  const draw = () => {
+    el.innerHTML = `<div class="levelup-card review-card"><h2>${esc(item.title)}</h2><p class="muted small">${esc(item.by)}</p>
+      <p>Qu'en as-tu pensé ?</p>
+      <div class="stars">${[1, 2, 3, 4, 5].map(n => `<button class="star ${n <= stars ? 'on' : ''}" data-star="${n}" aria-label="${n} étoile${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
+      <textarea id="review-note" rows="3" maxlength="500" placeholder="Ton avis, une citation, ce que tu en retiens… (facultatif)">${esc(rv.note || '')}</textarea>
+      <p class="muted small">Tes notes affinent tes prochaines suggestions.${rv.stars ? '' : ' +10 XP pour ton premier avis sur cette œuvre.'}</p>
+      <div class="row" style="justify-content:center"><button class="btn ghost" data-review="later">Plus tard</button><button class="btn primary" data-review="save" ${stars ? '' : 'disabled'}>Enregistrer</button></div></div>`;
+  };
+  draw();
+  el.addEventListener('click', e => {
+    const st = e.target.closest('[data-star]');
+    if (st) { const note = el.querySelector('#review-note').value; stars = +st.dataset.star; rv.note = note; draw(); return; }
+    const b = e.target.closest('[data-review]');
+    if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.review === 'save' && stars) {
+      const firstTime = !(state.reviews || {})[id]?.stars;
+      state.reviews = state.reviews || {};
+      state.reviews[id] = { stars, note: el.querySelector('#review-note').value.trim().slice(0, 500), t: Date.now() };
+      el.remove();
+      if (firstTime) gain(10, 'savoir', `✍️ Avis sur ${item.title} : ${'★'.repeat(stars)}`, { kind: 'review' });
+      else { save(); toast('Avis mis à jour'); }
+      render();
+    } else el.remove();
+  });
+  document.body.appendChild(el);
 }
 
 function setWork(id, status) {
@@ -425,7 +506,8 @@ function setWork(id, status) {
     state.library[id] = 'done';
     state.counters.done[item.type]++;
     const f = FORMATS.find(f => f.id === item.type);
-    gain(f.xp, 'savoir', `${f.icon} Terminé : ${item.title}`, { kind: 'work' });
+    gain(f.xp, 'savoir', `${f.icon} Terminé : ${item.title}`, { kind: 'work', workType: item.type });
+    setTimeout(() => openReview(id), 400);
   } else if (status === 'todo') {
     state.library[id] = 'todo';
     save();
@@ -456,6 +538,7 @@ function logSteps(total) {
   let xp = Math.max(1, Math.round(diff / 200)); // 10 000 pas = 50 XP
   const reached = prev < stepGoal() && total >= stepGoal();
   if (reached) xp += STEP_GOAL_XP;
+  state.counters.steps = (state.counters.steps || 0) + diff;
   gain(xp, 'endurance', `👣 ${diff.toLocaleString('fr')} pas (total ${total.toLocaleString('fr')})${reached ? ` · objectif atteint +${STEP_GOAL_XP}` : ''}`, { kind: 'steps', amount: diff, kcal: kcal || undefined });
   render();
 }
@@ -471,6 +554,97 @@ function stepsCard() {
         <button class="btn primary" data-action="steps">Enregistrer</button>
       </div>
       <p class="muted small">Recopie le total du jour indiqué par ton appli de pas. Tu peux le mettre à jour plusieurs fois : seuls les nouveaux pas rapportent de l'XP.</p>
+    </section>`;
+}
+
+// ---------- Bien-être : eau, sommeil, poids ----------
+const WATER_GOAL = 8;
+const waterToday = () => (state.water || {})[dayKey()] || 0;
+function addWater(delta) {
+  state.water = state.water || {};
+  state.waterCredited = state.waterCredited || {};
+  const d = dayKey();
+  const n = Math.max(0, Math.min(20, waterToday() + delta));
+  state.water[d] = n;
+  const credited = state.waterCredited[d] || 0;
+  if (delta > 0 && n > credited && n <= WATER_GOAL) {
+    state.waterCredited[d] = n;
+    const goal = n === WATER_GOAL;
+    if (goal) state.counters.waterDays = (state.counters.waterDays || 0) + 1;
+    gain(2 + (goal ? 10 : 0), null, `💧 Verre d'eau ${n}/${WATER_GOAL}${goal ? ' · objectif atteint +10' : ''}`, { kind: goal ? 'water-goal' : 'water' });
+  } else save();
+  render();
+}
+const sleepToday = () => (state.sleep || {})[dayKey()];
+function logSleep(h) {
+  h = Math.round(Math.max(0, Math.min(16, h)) * 2) / 2;
+  state.sleep = state.sleep || {};
+  const first = sleepToday() === undefined;
+  state.sleep[dayKey()] = h;
+  if (first) {
+    state.counters.sleepLogs = (state.counters.sleepLogs || 0) + 1;
+    const good = h >= 7 && h <= 9;
+    gain(good ? 10 : 5, null, `😴 Nuit de ${String(h).replace('.', ',')} h${good ? ' (idéal !)' : ''}`, { kind: 'sleep' });
+  } else { save(); toast('Sommeil corrigé', `${h} h`); }
+  render();
+}
+function logWeight(kg, waist) {
+  kg = Math.round(kg * 10) / 10;
+  if (!(kg >= 30 && kg <= 250)) { toast('Poids invalide'); return; }
+  waist = waist >= 40 && waist <= 200 ? Math.round(waist) : undefined;
+  state.weights = (state.weights || []).filter(w => w.d !== dayKey());
+  const first = state.weights.length === 0 || state.weights[state.weights.length - 1].d !== dayKey();
+  state.weights.push({ d: dayKey(), kg, ...(waist ? { waist } : {}) });
+  state.weights.sort((a, b) => a.d.localeCompare(b.d));
+  state.profile.body = { pains: [], ...body(), weight: Math.round(kg) };
+  if (!state.weighedOn || state.weighedOn !== dayKey()) {
+    state.weighedOn = dayKey();
+    gain(5, null, `⚖️ Pesée : ${String(kg).replace('.', ',')} kg${waist ? ` · tour de taille ${waist} cm` : ''}`, { kind: 'weigh' });
+  } else { save(); toast('Pesée mise à jour', `${kg} kg`); }
+  render();
+}
+// Petite courbe SVG des 30 dernières mesures
+function sparkline(points, color) {
+  if (points.length < 2) return '<p class="muted small">La courbe apparaîtra dès ta 2e mesure.</p>';
+  const W = 320, H = 90, pad = 8;
+  const vals = points.map(p => p.v);
+  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  const xy = points.map((p, i) => [pad + i * (W - 2 * pad) / (points.length - 1), H - pad - (p.v - min) / span * (H - 2 * pad)]);
+  const d = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const last = xy[xy.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" class="spark" role="img" aria-label="Évolution"><path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="4" fill="${color}"/></svg>
+    <div class="row-between muted small"><span>${points[0].label}</span><span>min ${String(min).replace('.', ',')} · max ${String(max).replace('.', ',')}</span><span>${points[points.length - 1].label}</span></div>`;
+}
+const shortDate = d => new Date(d + 'T12:00:00').toLocaleDateString('fr', { day: 'numeric', month: 'short' });
+
+function wellnessCard() {
+  const w = waterToday(), sl = sleepToday();
+  return `<section class="card">
+      <h2>🌿 Bien-être du jour</h2>
+      <div class="stat-row"><span>💧 Eau : <strong>${w}/${WATER_GOAL}</strong> verres</span>
+        <span class="row" style="margin:0"><button class="btn small ghost" data-action="water" data-v="-1" aria-label="Retirer un verre">−</button><button class="btn small primary" data-action="water" data-v="1">+ 1 verre</button></span></div>
+      ${bar(Math.min(100, w / WATER_GOAL * 100), '#74c0fc')}
+      <div class="stat-row" style="margin-top:12px"><span>😴 Sommeil cette nuit${sl !== undefined ? ` : <strong>${String(sl).replace('.', ',')} h</strong>` : ''}</span></div>
+      <div class="row" style="margin-top:6px">${[6, 7, 8, 9].map(h => `<button class="btn small ${sl === h ? 'primary' : ''}" data-action="sleep" data-v="${h}">${h} h</button>`).join('')}<input id="sleep-input" type="number" inputmode="decimal" step="0.5" min="0" max="16" placeholder="Autre" style="width:80px"><button class="btn small" data-action="sleep-custom">OK</button></div>
+      <p class="muted small">2 XP par verre (objectif ${WATER_GOAL} : +10), 10 XP pour une nuit de 7 à 9 h (5 XP sinon).</p>
+    </section>`;
+}
+
+function weightCard() {
+  const ws = (state.weights || []).slice(-30);
+  const last = ws[ws.length - 1], first = ws[0];
+  const delta = last && first && ws.length > 1 ? Math.round((last.kg - first.kg) * 10) / 10 : null;
+  const waists = ws.filter(w => w.waist);
+  return `<section class="card">
+      <div class="row-between"><h2>📈 Suivi du corps</h2>${last ? `<span class="tag">${String(last.kg).replace('.', ',')} kg${delta !== null ? ` (${delta > 0 ? '+' : ''}${String(delta).replace('.', ',')})` : ''}</span>` : ''}</div>
+      ${sparkline(ws.map(w => ({ v: w.kg, label: shortDate(w.d) })), 'var(--accent2)')}
+      ${waists.length > 1 ? `<p class="small" style="margin:10px 0 0">Tour de taille</p>${sparkline(waists.map(w => ({ v: w.waist, label: shortDate(w.d) })), 'var(--accent)')}` : ''}
+      <div class="row" style="margin-top:10px">
+        <input id="weigh-kg" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="Poids (kg)" style="width:110px" value="${last ? last.kg : (body().weight || '')}">
+        <input id="weigh-waist" type="number" inputmode="numeric" min="40" max="200" placeholder="Taille (cm)" style="width:110px">
+        <button class="btn primary" data-action="weigh">Enregistrer</button>
+      </div>
+      <p class="muted small">Une pesée par semaine suffit, à la même heure. +5 XP par pesée. Le tour de taille est facultatif.</p>
     </section>`;
 }
 
@@ -750,7 +924,10 @@ function viewHero() {
         <div class="stat-row"><span>${s.icon} ${s.name}</span><span class="muted">${state.stats[k]}</span></div>
         ${bar((state.stats[k] / maxStat) * 100, s.color)}`).join('')}
     </section>
+    ${streakCard()}
+    ${wellnessCard()}
     ${kcalCard()}
+    ${weightCard()}
     ${body().weight ? '' : `<section class="card notice"><p>🧍 Complète la section « Mon corps » (âge, taille, poids, douleurs) pour des exercices adaptés et le suivi des calories. Ta progression est conservée.</p><button class="btn primary" data-action="tab" data-v="reglages">Compléter mon profil</button></section>`}
     <section class="card cta" data-action="tab" data-v="defis">
       <div><h2>Prochain défi</h2><p>${esc(nextChallengeText())}</p></div><span class="chev">›</span>
@@ -760,6 +937,14 @@ function viewHero() {
       <h2>Journal</h2>
       ${state.log.length ? `<ul class="log">${state.log.slice(0, 8).map(l => `<li><span>${esc(l.label)}</span><span class="xp">+${l.xp}</span></li>`).join('')}</ul>` : '<p class="muted">Ton aventure commence ici. Valide ton premier défi !</p>'}
     </section>`;
+}
+
+function streakCard() {
+  const n = currentStreak(), next = nextStreakBonus(n);
+  if (!next) return '';
+  return `<section class="card"><div class="row-between"><h2>🔥 Série : ${n} jour${n > 1 ? 's' : ''}</h2><span class="tag xp">+${next.xp} XP</span></div>
+    ${bar(Math.min(100, n / next.days * 100), 'var(--accent2)')}
+    <div class="muted small">Encore ${next.days - n} jour${next.days - n > 1 ? 's' : ''} pour le bonus de ${next.days} jours. Une action par jour suffit (défi, pas, lecture…).</div></section>`;
 }
 
 function kcalCard() {
@@ -859,7 +1044,7 @@ function viewCulture() {
       ${FORMATS.map(f => `<button class="chip ${cultureFilter === f.id ? 'on' : ''}" data-action="cfilter" data-v="${f.id}">${f.icon} ${f.label}</button>`).join('')}
     </div>
     ${sugg.length ? sugg.map(i => workCard(i, 'suggest')).join('') : (suggestions(null).length ? '<p class="muted">C\'est tout pour ce mois-ci. De nouvelles suggestions t\'attendent le mois prochain !</p>' : '<p class="muted">Tu as fait le tour des suggestions pour ces centres d\'intérêt ! Ajoute-en d\'autres dans les réglages.</p>')}
-    ${done.length ? `<h2 class="section">🏅 Terminés (${done.length})</h2><ul class="log card">${done.map(i => `<li><span>${FORMATS.find(f => f.id === i.type).icon} ${esc(i.title)}</span><span class="muted small">${esc(i.by)}</span></li>`).join('')}</ul>` : ''}`;
+    ${done.length ? `<h2 class="section">📓 Mon journal (${done.length})</h2><ul class="log card">${done.map(i => { const rv = (state.reviews || {})[i.id]; return `<li class="journal"><div class="row-between"><span>${FORMATS.find(f => f.id === i.type).icon} ${esc(i.title)}</span>${rv?.stars ? `<button class="stars-mini" data-action="review" data-v="${i.id}" aria-label="Modifier l'avis">${'★'.repeat(rv.stars)}${'☆'.repeat(5 - rv.stars)}</button>` : `<button class="btn small" data-action="review" data-v="${i.id}">Noter</button>`}</div>${rv?.note ? `<p class="muted small review-note">« ${esc(rv.note)} »</p>` : ''}</li>`; }).join('')}</ul>` : ''}`;
 }
 
 function viewQuetes() {
@@ -873,6 +1058,12 @@ function viewQuetes() {
       const prog = Math.min(q.target, questProgress(q));
       const shown = q.unit === 's' ? `${Math.floor(prog / 60)}/${q.target / 60} min` : `${prog}/${q.target}`;
       return `<article class="card quest ${q.done ? 'done' : ''}"><div class="row-between"><h3>${q.done ? '✅ ' : ''}${esc(q.label)}</h3><span class="tag xp">+${q.xp} XP</span></div>${bar((prog / q.target) * 100, q.done ? 'var(--gold)' : 'var(--accent)')}<div class="muted small">${shown}</div></article>`;
+    }).join('')}
+    <h2 class="section">🗓️ Quêtes du mois</h2>
+    <p class="muted small">Nouvelles quêtes le 1er du mois. +500 XP chacune.</p>
+    ${(ensureMonthly(), state.monthly.quests).map(q => {
+      const prog = Math.min(q.target, questProgress(q, monthStart()));
+      return `<article class="card quest ${q.done ? 'done' : ''}"><div class="row-between"><h3>${q.done ? '✅ ' : ''}${esc(q.label)}</h3><span class="tag xp">+${q.xp} XP</span></div>${bar((prog / q.target) * 100, q.done ? 'var(--gold)' : 'var(--accent)')}<div class="muted small">${prog.toLocaleString('fr')}/${q.target.toLocaleString('fr')}</div></article>`;
     }).join('')}
     <h2 class="section">🎯 Prochains paliers</h2>
     <div class="card">
@@ -939,7 +1130,7 @@ function viewReglages() {
         <button class="btn danger" data-action="reset">Tout effacer</button>
       </div>
     </section>
-    <p class="muted small center">Remise en forme · v1.3</p>`;
+    <p class="muted small center">Remise en forme · v1.4</p>`;
 }
 
 const TABS = [
@@ -990,7 +1181,7 @@ document.addEventListener('click', e => {
     case 'onb-finish':
       state.profile = { name: draft.name, level: draft.level, interests: draft.interests, formats: draft.formats.length ? draft.formats : FORMATS.map(f => f.id), body: draft.body, equipment: draft.equipment };
       state.settings.reminders = [...new Set(draft.reminders)].sort();
-      save(); ensureDaily(); ensureWeekly(); tab = 'hero'; render();
+      save(); ensureDaily(); ensureWeekly(); ensureMonthly(); tab = 'hero'; render();
       toast(`Bienvenue, ${draft.name} !`, 'Ton premier défi t\'attend dans l\'onglet Défis.');
       break;
     case 'complete': completeChallenge(+v); break;
@@ -1000,6 +1191,11 @@ document.addEventListener('click', e => {
     case 'work': setWork(v, el.dataset.s); break;
     case 'cfilter': cultureFilter = v; render(); break;
     case 'minutes': logMinutes(+v); break;
+    case 'water': addWater(+v); break;
+    case 'sleep': logSleep(+v); break;
+    case 'sleep-custom': { const n = +$('#sleep-input').value; if (n > 0) logSleep(n); else toast('Indique tes heures de sommeil'); break; }
+    case 'weigh': logWeight(+$('#weigh-kg').value, +$('#weigh-waist').value); break;
+    case 'review': openReview(v); break;
     case 'steps': { const el = $('#steps-input'); if (el.value !== '' && +el.value >= 0) logSteps(+el.value); else toast('Indique ton nombre de pas'); break; }
     case 'minutes-custom': { const n = +$('#custom-min').value; if (n > 0) logMinutes(n); else toast('Indique un nombre de minutes'); break; }
     case 'notif': enableNotifications(); break;
@@ -1064,10 +1260,10 @@ if (new URLSearchParams(location.search).get('tab')) tab = new URLSearchParams(l
 
 // Nouveau jour pendant que l'appli est ouverte, et rappels
 setInterval(() => {
-  if (state.profile && state.daily.date !== dayKey()) { ensureDaily(); ensureWeekly(); render(); }
+  if (state.profile && state.daily.date !== dayKey()) { ensureDaily(); ensureWeekly(); ensureMonthly(); render(); }
   reminderTick();
 }, 20000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.profile) { ensureDaily(); ensureWeekly(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.profile) { ensureDaily(); ensureWeekly(); ensureMonthly(); render(); } });
 
-if (state.profile) { ensureDaily(); ensureWeekly(); }
+if (state.profile) { ensureDaily(); ensureWeekly(); ensureMonthly(); }
 render();
