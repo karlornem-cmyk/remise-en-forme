@@ -437,6 +437,43 @@ function setWork(id, status) {
   render();
 }
 
+// ---------- Pas ----------
+// On saisit le total du jour (celui du podomètre) ; l'XP porte sur les pas ajoutés depuis la dernière saisie
+const STEP_GOAL_XP = 30;
+const stepsToday = () => (state.steps || {})[dayKey()] || 0;
+const stepGoal = () => body().stepGoal || 8000;
+function logSteps(total) {
+  total = Math.max(0, Math.min(100000, Math.round(total)));
+  state.steps = state.steps || {};
+  state.stepsCredited = state.stepsCredited || {};
+  const prev = state.stepsCredited[dayKey()] || 0; // pas déjà récompensés aujourd'hui (une correction à la baisse ne fait pas regagner d'XP)
+  state.steps[dayKey()] = total;
+  const diff = total - prev;
+  if (diff > 0) state.stepsCredited[dayKey()] = total;
+  if (diff <= 0) { save(); render(); toast('Pas corrigés', `${total.toLocaleString('fr')} pas aujourd'hui`); return; }
+  const w = body().weight;
+  const kcal = w ? Math.round(diff * 0.04 * w / 70) : undefined;
+  let xp = Math.max(1, Math.round(diff / 200)); // 10 000 pas = 50 XP
+  const reached = prev < stepGoal() && total >= stepGoal();
+  if (reached) xp += STEP_GOAL_XP;
+  gain(xp, 'endurance', `👣 ${diff.toLocaleString('fr')} pas (total ${total.toLocaleString('fr')})${reached ? ` · objectif atteint +${STEP_GOAL_XP}` : ''}`, { kind: 'steps', amount: diff, kcal: kcal || undefined });
+  render();
+}
+
+function stepsCard() {
+  const n = stepsToday(), goal = stepGoal();
+  return `<section class="card">
+      <div class="row-between"><h2>👣 Mes pas du jour</h2><span class="tag xp">${n >= goal ? '✅' : `+${STEP_GOAL_XP} XP à ${goal.toLocaleString('fr')}`}</span></div>
+      ${bar(Math.min(100, (n / goal) * 100), n >= goal ? 'var(--gold)' : 'var(--accent2)')}
+      <div class="muted small">${n.toLocaleString('fr')} / ${goal.toLocaleString('fr')} pas · 10 000 pas = 50 XP</div>
+      <div class="row" style="margin-top:8px">
+        <input id="steps-input" type="number" inputmode="numeric" min="0" max="100000" placeholder="Total du jour" style="flex:1">
+        <button class="btn primary" data-action="steps">Enregistrer</button>
+      </div>
+      <p class="muted small">Recopie le total du jour indiqué par ton appli de pas. Tu peux le mettre à jour plusieurs fois : seuls les nouveaux pas rapportent de l'XP.</p>
+    </section>`;
+}
+
 function logMinutes(min) {
   min = Math.max(1, Math.min(600, Math.round(min)));
   state.counters.cultureMinutes += min;
@@ -762,6 +799,7 @@ function viewDefis() {
       </article>`;
     }).join('')}
     ${all ? '<div class="card notice gold"><p>🎉 Journée complète ! Reviens demain pour de nouveaux défis, ou fais une séance libre.</p></div>' : ''}
+    ${stepsCard()}
     <section class="card">
       <h2>Séance libre</h2>
       <p class="muted small">Tu as fait plus ? Note-le, tout effort compte.</p>
@@ -873,6 +911,7 @@ function viewReglages() {
       ${bmi() ? `<p class="muted small">IMC ≈ ${bmi().toFixed(1)}${avoidImpact() ? ' · exercices sautés remplacés par des versions sans impact' : ''}</p>` : ''}
       <p class="small">Douleurs (les exercices qui sollicitent ces zones sont écartés)</p>
       ${painChips(body().pains || [], 'set-pain')}
+      <label class="field">Objectif de pas par jour<input type="number" inputmode="numeric" id="set-stepgoal" min="1000" max="50000" step="500" value="${stepGoal()}"></label>
       <label class="field">Objectif de calories par semaine (kcal)<input type="number" inputmode="numeric" id="set-kcal" min="50" max="10000" step="50" value="${body().kcalGoal ?? ''}" placeholder="ex. 500" ${body().weight ? '' : 'disabled'}></label>
       <p class="muted small">${body().weight ? `Atteins-le pour gagner +${KCAL_XP} XP. Estimations indicatives : les défis au poids du corps brûlent peu, la marche, le vélo et la course beaucoup plus.` : 'Indique ton poids pour activer le suivi des calories.'}</p>
     </section>
@@ -900,7 +939,7 @@ function viewReglages() {
         <button class="btn danger" data-action="reset">Tout effacer</button>
       </div>
     </section>
-    <p class="muted small center">Remise en forme · v1.2</p>`;
+    <p class="muted small center">Remise en forme · v1.3</p>`;
 }
 
 const TABS = [
@@ -961,6 +1000,7 @@ document.addEventListener('click', e => {
     case 'work': setWork(v, el.dataset.s); break;
     case 'cfilter': cultureFilter = v; render(); break;
     case 'minutes': logMinutes(+v); break;
+    case 'steps': { const el = $('#steps-input'); if (el.value !== '' && +el.value >= 0) logSteps(+el.value); else toast('Indique ton nombre de pas'); break; }
     case 'minutes-custom': { const n = +$('#custom-min').value; if (n > 0) logMinutes(n); else toast('Indique un nombre de minutes'); break; }
     case 'notif': enableNotifications(); break;
     case 'test-notif': testNotification(); break;
@@ -991,6 +1031,10 @@ document.addEventListener('change', e => {
     state.profile.equipment = readEquipKg('set', { ...gear() });
     save(); refreshDaily(); render();
   }
+  if (t.id === 'set-stepgoal') {
+    const n = Math.round(+t.value);
+    if (n >= 1000 && n <= 50000) { state.profile.body = { pains: [], ...body(), stepGoal: n }; save(); render(); }
+  }
   if (t.id === 'set-kcal') {
     const n = Math.round(+t.value);
     const b = state.profile.body = { pains: [], ...body() };
@@ -1001,6 +1045,7 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'steps-input') $('[data-action="steps"]').click();
   if (e.key === 'Enter' && e.target.id === 'onb-name') $('[data-action="onb-next"]').click();
 });
 
